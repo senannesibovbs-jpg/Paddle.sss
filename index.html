@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paddle Starfall</title>
+<style>
+* {margin:0; padding:0; box-sizing:border-box;}
+body {
+  font-family:sans-serif;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+  background:#111;
+  color:#fff;
+  overflow:hidden;
+}
+
+#menu, #game, #levelScreen, #gameOver {
+  position:absolute;
+  width:100%;
+  height:100%;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  flex-direction:column;
+}
+
+#menu {
+  background:#111;
+  overflow:hidden;
+}
+
+button {
+  padding:12px 25px;
+  margin:6px;
+  font-size:16px;
+  cursor:pointer;
+  border:none;
+  border-radius:8px;
+  color:white;
+}
+
+#startBtn {background:orange;}
+#viewLevelBtn, #backMenuBtn, #pauseBtn, #restartBtn, #gameOverRestartBtn {background:green;}
+
+canvas {
+  display:block;
+  margin:10px auto;
+  border:2px solid #fff;
+  touch-action:none;
+}
+
+#levelList {
+  display:flex;
+  flex-wrap:wrap;
+  width:90%;
+  max-height:70%;
+  overflow-y:auto;
+  justify-content:center;
+  margin-top:10px;
+}
+
+.levelItem {
+  width:40px;
+  height:40px;
+  margin:4px;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  border-radius:5px;
+  cursor:pointer;
+  font-weight:bold;
+}
+
+.levelUnlocked {background:lime; color:#000;}
+.levelLocked {background:#555; color:#222; cursor:not-allowed;}
+
+.toplar {
+  position:absolute;
+  border-radius:50%;
+}
+
+#gameTitle {
+  display:flex;
+  font-size:40px;
+  font-weight:bold;
+  margin-bottom:20px;
+  font-family: 'Comic Sans MS', cursive, sans-serif;
+}
+#gameTitle span {
+  padding:0 5px;
+  transform: scale(1);
+  transition: transform 0.3s;
+}
+#gameTitle span:hover {transform: scale(1.3);}
+</style>
+</head>
+<body>
+<div id="menu">
+  <div id="gameTitle"></div>
+  <button id="startBtn">Start</button>
+  <button id="viewLevelBtn">Level Bax</button>
+</div>
+
+<div id="levelScreen" style="display:none;">
+  <h2>Level Seçimi</h2>
+  <div id="levelList"></div>
+  <button id="backMenuBtn">Geri Menu</button>
+</div>
+
+<div id="game" style="display:none;">
+  <canvas id="gameCanvas"></canvas>
+  <p>Ulduzlar: <span id="starsCollected">0</span> / 10</p>
+  <p>Level: <span id="levelDisplay">1</span></p>
+  <button id="pauseBtn">Menuya Qayıt</button>
+  <button id="restartBtn">Restart</button>
+</div>
+
+<div id="gameOver" style="display:none; background:#222; color:red;">
+  <h1>Uduzdun!</h1>
+  <button id="gameOverRestartBtn">Restart</button>
+</div>
+
+<script>
+// Bubble Title üçün rəngli hərflər
+const gameTitle = document.getElementById('gameTitle');
+const titleText = "Paddle Starfall";
+const colors = ['#FF3E96','#FF8C00','#FFD700','#32CD32','#1E90FF','#8A2BE2','#FF69B4','#00FA9A','#FF4500','#00CED1','#FF1493','#ADFF2F','#FF6347','#20B2AA','#BA55D3'];
+titleText.split('').forEach((char,i)=>{
+  const span = document.createElement('span');
+  span.textContent = char;
+  span.style.color = colors[i % colors.length];
+  gameTitle.appendChild(span);
+});
+
+// Start menyu toplar animasiyası
+const menu = document.getElementById('menu');
+const menuToplar = [];
+const menuColors = ['red','blue','green','cyan','magenta','orange','pink','lime'];
+for(let i=0;i<30;i++) {
+  const div = document.createElement('div');
+  const size = Math.random()*20 + 10;
+  div.className = 'toplar';
+  div.style.width = size+'px';
+  div.style.height = size+'px';
+  div.style.background = menuColors[Math.floor(Math.random()*menuColors.length)];
+  div.style.left = Math.random()*window.innerWidth + 'px';
+  div.style.top = Math.random()*window.innerHeight + 'px';
+  div.speed = 1 + Math.random()*2;
+  menu.appendChild(div);
+  menuToplar.push(div);
+}
+function animateMenuToplar() {
+  menuToplar.forEach(t => {
+    let top = parseFloat(t.style.top);
+    top += t.speed;
+    if(top > window.innerHeight) top = -parseFloat(t.style.height);
+    t.style.top = top + 'px';
+  });
+  requestAnimationFrame(animateMenuToplar);
+}
+animateMenuToplar();
+
+// Oyun ekranları və düymələr
+const gameScreen = document.getElementById('game');
+const levelScreen = document.getElementById('levelScreen');
+const gameOverScreen = document.getElementById('gameOver');
+const startBtn = document.getElementById('startBtn');
+const viewLevelBtn = document.getElementById('viewLevelBtn');
+const backMenuBtn = document.getElementById('backMenuBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const restartBtn = document.getElementById('restartBtn');
+const gameOverRestartBtn = document.getElementById('gameOverRestartBtn');
+const starsCollectedSpan = document.getElementById('starsCollected');
+const levelDisplaySpan = document.getElementById('levelDisplay');
+const levelList = document.getElementById('levelList');
+
+const maxLevel = 270;
+let level = parseInt(localStorage.getItem('lastLevel')) || 1;
+let stars = 0;
+
+startBtn.addEventListener('click', () => {
+  menu.style.display = 'none';
+  gameScreen.style.display = 'flex';
+  startGame();
+});
+
+viewLevelBtn.addEventListener('click', () => {
+  menu.style.display = 'none';
+  levelScreen.style.display = 'flex';
+  showLevelList();
+});
+
+backMenuBtn.addEventListener('click', () => {
+  levelScreen.style.display = 'none';
+  menu.style.display = 'flex';
+});
+
+pauseBtn.addEventListener('click', () => {
+  gameScreen.style.display = 'none';
+  menu.style.display = 'flex';
+});
+
+restartBtn.addEventListener('click', () => startGame());
+gameOverRestartBtn.addEventListener('click', () => startGame());
+
+// Canvas və oyun logikası
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Dinamik ölçü
+function resizeCanvas() {
+  canvas.width = window.innerWidth * 0.9;
+  canvas.height = window.innerHeight * 0.7;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+let paddle = {x:0, y:0, width:0, height:0, colorHue:0};
+let star = {x:0, y:0, size:10, color:randomColor()};
+let bomb = {x:0, y:0, size:25, active:false};
+
+paddle.width = canvas.width*0.2;
+paddle.height = 20;
+paddle.x = (canvas.width - paddle.width)/2;
+paddle.y = canvas.height - paddle.height - 10;
+
+const bombImg = new Image();
+bombImg.src = 'https://i.postimg.cc/2jqhgNtr/1758031194628.png';
+
+let explosionParticles = [];
+let animation;
+
+function randomColor() {
+  const colors = ['yellow','cyan','magenta','orange','lime','pink','blue'];
+  return colors[Math.floor(Math.random()*colors.length)];
+}
+
+function randomSize() {
+  return 5 + Math.random()*15;
+}
+
+function drawPaddle() {
+  ctx.fillStyle = `hsl(${paddle.colorHue}, 70%, 50%)`;
+  ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
+}
+
+function drawStar() {
+  ctx.fillStyle = star.color;
+  ctx.beginPath();
+  ctx.arc(star.x, star.y, star.size, 0, Math.PI*2);
+  ctx.fill();
+}
+
+function drawBomb() {
+  if(bomb.active) {
+    ctx.drawImage(bombImg, bomb.x - bomb.size/2, bomb.y - bomb.size/2, bomb.size, bomb.size);
+  }
+}
+
+function drawExplosion() {
+  explosionParticles.forEach(p => {
+    ctx.fillStyle = `rgba(255,165,0,${p.alpha})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2);
+    ctx.fill();
+    p.radius += 1;
+    p.alpha -= 0.03;
+  });
+  explosionParticles = explosionParticles.filter(p => p.alpha > 0);
+}
+
+function triggerExplosion(x, y) {
+  for(let i=0; i<20; i++) {
+    explosionParticles.push({
+      x: x,
+      y: y,
+      radius: Math.random()*5 + 5,
+      alpha: 1,
+      dx: (Math.random()-0.5)*4,
+      dy: (Math.random()-0.5)*4
+    });
+  }
+}
+
+function movePaddle() {
+  if(paddle.x <0) paddle.x=0;
+  if(paddle.x+paddle.width>canvas.width) paddle.x = canvas.width - paddle.width;
+}
+
+function updateStar() {
+  star.y += 2 + level*0.2;
+  if(star.y > canvas.height) {
+    star.y = 0;
+    star.x = Math.random()*canvas.width;
+    star.size = randomSize();
+    star.color = randomColor();
+  }
+
+  if(star.y + star.size > paddle.y && star.y < paddle.y + paddle.height &&
+     star.x > paddle.x && star.x < paddle.x + paddle.width) {
+    stars++;
+    starsCollectedSpan.textContent = stars;
+    star.y = 0;
+    star.x = Math.random()*canvas.width;
+    star.size = randomSize();
+    star.color = randomColor();
+    paddle.colorHue = (paddle.colorHue + 60) % 360;
+
+    if(stars >= 10) {
+      level++;
+      if(level > maxLevel) level = maxLevel;
+      stars = 0;
+      starsCollectedSpan.textContent = stars;
+      levelDisplaySpan.textContent = level;
+      localStorage.setItem('lastLevel', level);
+      document.body.style.background = `hsl(${level*10 % 360}, 50%, 20%)`;
+    }
+
+    if(level >=5 && stars %3 === 0) {
+      bomb.active = true;
+      bomb.y = -30;
+      bomb.x = Math.random()*canvas.width;
+    }
+  }
+
+  if(bomb.active) {
+    bomb.y += 3 + level*0.2;
+    if(bomb.y > canvas.height) bomb.active=false;
+
+    if(bomb.y + bomb.size > paddle.y && bomb.y < paddle.y + paddle.height &&
+       bomb.x > paddle.x && bomb.x < paddle.x + paddle.width) {
+      triggerExplosion(bomb.x, bomb.y);
+      bomb.active = false;
+      setTimeout(() => {
+        cancelAnimationFrame(animation);
+        gameScreen.style.display = 'none';
+        gameOverScreen.style.display = 'flex';
+      }, 500);
+    }
+  }
+}
+
+function drawBackground() {
+  const gradient = ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+  gradient.addColorStop(0, `hsl(${(level*10)%360}, 70%, 10%)`);
+  gradient.addColorStop(1, `hsl(${(level*10+60)%360}, 50%, 20%)`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+function draw() {
+  drawBackground();
+  drawPaddle();
+  drawStar();
+  drawBomb();
+  drawExplosion();
+  movePaddle();
+  updateStar();
+  animation = requestAnimationFrame(draw);
+}
+
+// Touch və Mouse idarəsi
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  paddle.x = e.touches[0].clientX - rect.left - paddle.width/2;
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  paddle.x = e.clientX - rect.left - paddle.width/2;
+});
+
+// Start Game
+function startGame() {
+  cancelAnimationFrame(animation);
+  paddle.width = canvas.width*0.2;
+  paddle.height = 20;
+  paddle.x = (canvas.width - paddle.width)/2;
+  paddle.y = canvas.height - paddle.height - 10;
+  paddle.colorHue = 0;
+
+  star.x = Math.random()*canvas.width;
+  star.y = 0;
+  star.size = randomSize();
+  star.color = randomColor();
+
+  bomb.active = false;
+  explosionParticles = [];
+  stars = 0;
+  starsCollectedSpan.textContent = stars;
+  levelDisplaySpan.textContent = level;
+  document.body.style.background = `hsl(${level*10 % 360}, 50%, 20%)`;
+  gameOverScreen.style.display = 'none';
+  gameScreen.style.display = 'flex';
+  draw();
+}
+
+// Level List
+function showLevelList() {
+  levelList.innerHTML = '';
+  const lastUnlocked = parseInt(localStorage.getItem('lastLevel')) || 1;
+  for(let i=1; i<=maxLevel; i++) {
+    const div = document.createElement('div');
+    div.classList.add('levelItem');
+    if(i<=lastUnlocked) div.classList.add('levelUnlocked');
+    else div.classList.add('levelLocked');
+    div.textContent = i;
+    if(i<=lastUnlocked) {
+      div.addEventListener('click', () => {
+        level = i;
+        startGame();
+        levelScreen.style.display = 'none';
+      });
+    }
+    levelList.appendChild(div);
+  }
+}
+</script>
+</body>
+</html>
